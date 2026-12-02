@@ -45,7 +45,7 @@ All active tools are declared in `TiaPortalMcpServer/Tools/`.
 ## Requirements
 
 - Windows machine.
-- Siemens TIA Portal V20 installed and licensed.
+- Siemens TIA Portal V21 installed and licensed.
 - User account in the `TIA Portal Openness Users` group.
 - .NET Framework 4.8 runtime/developer pack (for building/running `net48` project).
 
@@ -115,8 +115,8 @@ Current keys include:
 
 This project depends on Siemens Openness assemblies and cannot be built from public NuGet packages alone on generic hosted runners.
 
-- `Siemens.Engineering.dll` must be resolvable via installed TIA Portal V20 or `TiaPortalLocation`.
-- For CI, use a self-hosted Windows runner with TIA Portal V20 installed (or provide the required private assembly bundle).
+- The Openness assemblies (`Siemens.Engineering.Base.dll` and siblings in `PublicAPI\V21\net48`) must be resolvable via installed TIA Portal V21 or `TiaPortalLocation`.
+- For CI, use a self-hosted Windows runner with TIA Portal V21 installed (or provide the required private assembly bundle).
 
 ## Repository layout
 

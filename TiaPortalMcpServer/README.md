@@ -12,46 +12,49 @@ This server provides tools for:
 
 ## Prerequisites
 
-- **TIA Portal V20** installed and licensed on the host machine
+- **TIA Portal V21** installed and licensed on the host machine
 - **.NET Framework 4.8**
 - The server runs on stdio transport for MCP communication
 - Default network endpoint (if a network transport is enabled): `127.0.0.1:3000` — override with environment variables `MCP_HOST` / `MCP_PORT` or configuration keys `MCP:Host` / `MCP:Port`
 
 ### CI Build Requirement
 
-The server project cannot be built from nuget.org packages alone. The Siemens TIA Openness NuGet package only wires up references; it still expects `Siemens.Engineering.dll` to be available through `TiaPortalLocation` or a matching TIA Portal registry entry.
+The server project cannot be built from nuget.org packages alone. The Siemens TIA Openness NuGet package only wires up references; it still expects the Openness assemblies (`Siemens.Engineering.Base.dll`, `Siemens.Engineering.Step7.dll`, ...) in `<TiaPortalLocation>\PublicAPI\V21\net48`, found through `TiaPortalLocation` or a matching TIA Portal registry entry. From V21 there is no single `Siemens.Engineering.dll`.
 
-The release workflow uses `windows-latest` and stages a private zip bundle from a GitHub Release asset containing the TIA Portal V20 `PublicAPI\V20` assemblies.
+The release workflow uses `windows-latest` and stages a private zip bundle from a GitHub Release asset containing the TIA Portal V21 `PublicAPI\V21\net48` assemblies.
 
 Configure these repository variables:
 
 - `TIA_PUBLICAPI_RELEASE_REPOSITORY`: artifact repository in `owner/repo` format
 - `TIA_PUBLICAPI_RELEASE_TAG`: release tag that contains the zip asset
-- `TIA_PUBLICAPI_RELEASE_ASSET_NAME`: zip asset name, for example `PortalV20-PublicAPI-V20.zip`
+- `TIA_PUBLICAPI_RELEASE_ASSET_NAME`: zip asset name, for example `PortalV21-PublicAPI-V21.zip`
 
 Configure this repository secret:
 
 - `TIA_PUBLICAPI_GITHUB_TOKEN`: token with read access to the artifact repository release assets
 
-The bundle must contain `Siemens.Engineering.dll` somewhere in the archive. Two layouts are accepted:
+The bundle must contain `Siemens.Engineering.Base.dll` somewhere in the archive; the workflow takes every file in the folder that holds it. Copy them from `C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48` on a machine with TIA Portal V21. Two layouts are accepted:
 
-1. **Preferred** – DLL already nested under a `PublicAPI\V20` directory tree:
+1. **Preferred** – DLLs already nested under a `PublicAPI\V21\net48` directory tree:
    ```text
-   <some-root>\PublicAPI\V20\Siemens.Engineering.dll
+   <some-root>\PublicAPI\V21\net48\Siemens.Engineering.Base.dll
    ```
    The workflow derives `TiaPortalLocation` from `<some-root>` and passes it to MSBuild automatically.
 
-2. **Flat** – DLL (and sibling assemblies) at the archive root or any other location *not* containing `PublicAPI\V20` in the path:
+2. **Flat** – DLLs at the archive root or any other location *not* containing `PublicAPI\V21\net48` in the path:
    ```text
-   Siemens.Engineering.dll
-   Siemens.Engineering.Hmi.dll
+   Siemens.Engineering.Base.dll
+   Siemens.Engineering.Step7.dll
+   Siemens.Engineering.WinCCUnified.dll
    ...
    ```
-   The workflow automatically constructs the expected `PublicAPI\V20` directory tree from the DLL's source directory so that MSBuild can resolve `TiaPortalLocation`.
+   The workflow automatically constructs the expected `PublicAPI\V21\net48` directory tree from the DLLs' source directory so that MSBuild can resolve `TiaPortalLocation`.
+
+The TIA Portal major version (`21`) is set in three places that must agree: the `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` package version in the csproj, `RegisterSiemensAssembly` in `Program.cs`, and `$tiaMajorVersion` in `.github/workflows/release.yml`.
 
 ## Installation
 
-1. Ensure TIA Portal V20 is installed at the default location
+1. Ensure TIA Portal V21 is installed at the default location
 2. Build the project:
    ```bash
    dotnet build
@@ -323,7 +326,7 @@ This will allow you to interactively test all available tools.
 
 ## Limitations
 
-- Requires TIA Portal V20 on Windows
+- Requires TIA Portal V21 on Windows
 - No authentication beyond MCP protocol
 - Some advanced block operations (e.g., WebServer page generation, loadable generation) are not yet exposed as tools
 
