@@ -141,6 +141,7 @@ The block, tag and software tools below (and the advanced block tools) take an o
 - `blocks_prodiag_assigned_set` - Set ProDiag assignment for a member
 - `blocks_prodiag_attributes_get` - Get ProDiag attributes
 - `blocks_prodiag_export_csv` - Export ProDiag to CSV
+- `blocks_delete` - Delete a block (FB, FC, OB or DB), optionally with the instance DBs of an FB; does not save the project
 - `blocks_udt_delete` - Delete a UDT
 - `blocks_system_types_list` - List system types
 - `blocks_user_types_list` - List user types

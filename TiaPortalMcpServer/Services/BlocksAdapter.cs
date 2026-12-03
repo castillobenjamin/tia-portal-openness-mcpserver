@@ -319,6 +319,78 @@ namespace TiaPortalMcpServer.Services
         #region Block Operations
 
         /// <summary>
+        /// Deletes a block and, when <paramref name="deleteInstanceDbs"/> is set, the given instance DBs of it first.
+        /// In a dry run nothing is deleted and the result lists what would be. If a deletion fails, the error names
+        /// the blocks that were already deleted.
+        /// </summary>
+        public ToolResponse<BlockDeleteResult> DeleteBlock(
+            (PlcBlock Block, string GroupPath) target,
+            IList<(PlcBlock Block, string GroupPath)> instanceDbs,
+            bool deleteInstanceDbs,
+            bool dryRun)
+        {
+            var result = new BlockDeleteResult
+            {
+                DryRun = dryRun,
+                Block = CreateDeleteItem(target.Block, target.GroupPath)
+            };
+
+            foreach (var instanceDb in instanceDbs)
+            {
+                result.InstanceDbs.Add(CreateDeleteItem(instanceDb.Block, instanceDb.GroupPath));
+            }
+
+            var verb = dryRun ? "would be" : "were";
+            if (instanceDbs.Count > 0 && !deleteInstanceDbs)
+            {
+                result.Messages.Add($"{instanceDbs.Count} instance DB(s) of '{target.Block.Name}' {verb} kept and will not compile until they are deleted or assigned to another FB.");
+            }
+
+            if (dryRun)
+            {
+                return ToolResponse<BlockDeleteResult>.CreateSuccess(result);
+            }
+
+            var deleted = new List<string>();
+            var current = string.Empty;
+            try
+            {
+                if (deleteInstanceDbs)
+                {
+                    for (var i = 0; i < instanceDbs.Count; i++)
+                    {
+                        current = instanceDbs[i].Block.Name;
+                        instanceDbs[i].Block.Delete();
+                        result.InstanceDbs[i].Deleted = true;
+                        deleted.Add(current);
+                    }
+                }
+
+                current = target.Block.Name;
+                target.Block.Delete();
+                result.Block.Deleted = true;
+                return ToolResponse<BlockDeleteResult>.CreateSuccess(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to delete block {Name}", current);
+                var already = deleted.Count == 0 ? "Nothing was deleted." : "Already deleted: " + string.Join(", ", deleted) + ".";
+                return ToolResponse<BlockDeleteResult>.CreateError(ErrorCodes.TiaError, $"Failed to delete block '{current}': {ex.Message} {already}", ex.ToString());
+            }
+        }
+
+        private static BlockDeleteItem CreateDeleteItem(PlcBlock block, string groupPath)
+        {
+            return new BlockDeleteItem
+            {
+                Name = block.Name,
+                Type = block.GetType().Name,
+                Number = block.Number,
+                GroupPath = groupPath
+            };
+        }
+
+        /// <summary>
         /// Delete UDT
         /// </summary>
         public ToolResponse<bool> DeleteUdt(PlcType udt, bool dryRun = false)
