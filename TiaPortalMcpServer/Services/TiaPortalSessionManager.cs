@@ -58,7 +58,17 @@ namespace TiaPortalMcpServer.Services
                 try
                 {
                     _ = _currentProject.Name;
-                    return _currentProject;
+                    if (IsSecondary(_currentProject))
+                    {
+                        // Never work on a reference project: look for the primary one again.
+                        _logger.LogWarning("Project '{ProjectName}' is not the primary project; looking for the primary one", _currentProject.Name);
+                        _currentProject = null;
+                        _currentProjectPath = null;
+                    }
+                    else
+                    {
+                        return _currentProject;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -84,6 +94,21 @@ namespace TiaPortalMcpServer.Services
             }
 
             return _currentProject;
+        }
+
+        /// <summary>
+        /// True only when TIA Portal reports the project as secondary (a reference project).
+        /// </summary>
+        private static bool IsSecondary(Project project)
+        {
+            try
+            {
+                return !project.IsPrimary;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         /// <summary>

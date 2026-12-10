@@ -250,7 +250,7 @@ namespace TiaPortalMcpServer.Services
                     TryAttachToRunningPortal();
                 }
 
-                var project = FirstProject(_tiaPortal);
+                var project = PrimaryProject(_tiaPortal);
                 if (project != null)
                 {
                     return project;
@@ -268,7 +268,7 @@ namespace TiaPortalMcpServer.Services
                     ReleasePortal();
                     _tiaPortal = process.Attach();
                     _ownsPortal = false;
-                    return FirstProject(_tiaPortal);
+                    return PrimaryProject(_tiaPortal);
                 }
 
                 return null;
@@ -363,9 +363,172 @@ namespace TiaPortalMcpServer.Services
             }
         }
 
-        private static Project? FirstProject(TiaPortal? portal)
+        /// <summary>
+        /// The primary project of the portal (see <see cref="ProjectSelection.SelectPrimary"/>), never a reference or
+        /// secondary project, or null when there is none.
+        /// </summary>
+        private Project? PrimaryProject(TiaPortal? portal)
         {
-            return portal == null ? null : portal.Projects.FirstOrDefault();
+            if (portal == null)
+            {
+                return null;
+            }
+
+            var projects = new List<Project>();
+            var candidates = new List<ProjectCandidate>();
+            foreach (Project project in portal.Projects)
+            {
+                projects.Add(project);
+                candidates.Add(ToCandidate(project));
+            }
+
+            if (projects.Count == 0)
+            {
+                return null;
+            }
+
+            string? processProjectPath = null;
+            try
+            {
+                processProjectPath = portal.GetCurrentProcess().ProjectPath?.FullName;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not read the project path of the TIA Portal process");
+            }
+
+            var index = ProjectSelection.SelectPrimary(candidates, processProjectPath);
+            if (index < 0)
+            {
+                _logger.LogWarning("TIA Portal has {Count} project(s) open but none is the primary project", projects.Count);
+                return null;
+            }
+
+            return projects[index];
+        }
+
+        /// <summary>
+        /// Every project open in the attached TIA Portal, primary and secondary (reference) projects alike, in the
+        /// order TIA Portal lists them. Empty when no TIA Portal is attached.
+        /// </summary>
+        public List<(Project Project, ProjectCandidate Info)> GetOpenProjects()
+        {
+            lock (_lock)
+            {
+                DropPortalIfDead();
+                var result = new List<(Project Project, ProjectCandidate Info)>();
+                if (_tiaPortal == null)
+                {
+                    return result;
+                }
+
+                foreach (Project project in _tiaPortal.Projects)
+                {
+                    result.Add((project, ToCandidate(project)));
+                }
+
+                return result;
+            }
+        }
+
+        /// <summary>
+        /// Finds an open reference (secondary) project by its project file, project directory or name. Fails when
+        /// nothing matches, when several projects match, or when the match is <paramref name="primary"/>.
+        /// </summary>
+        public Project? FindReferenceProject(Project? primary, string reference, out string errorCode, out string errorMessage)
+        {
+            errorCode = string.Empty;
+            errorMessage = string.Empty;
+
+            var open = GetOpenProjects();
+            var matches = new List<(Project Project, ProjectCandidate Info)>();
+            foreach (var entry in open)
+            {
+                if (ProjectSelection.Matches(entry.Info, reference))
+                {
+                    matches.Add(entry);
+                }
+            }
+
+            if (matches.Count == 0)
+            {
+                errorCode = ErrorCodes.ProjectNotFound;
+                errorMessage = $"No open project matches '{reference}'. Open it in TIA Portal as a reference project first. Open projects: " +
+                    (open.Count == 0 ? "none" : string.Join(", ", open.Select(p => p.Info.Path)));
+                return null;
+            }
+
+            if (matches.Count > 1)
+            {
+                errorCode = ErrorCodes.InvalidParameter;
+                errorMessage = $"'{reference}' matches several open projects: {string.Join(", ", matches.Select(p => p.Info.Path))}. Give the full project file path.";
+                return null;
+            }
+
+            var match = matches[0];
+            if (match.Info.IsPrimary == true || (primary != null && ProjectSelection.SamePath(match.Info.Path, SafeProjectPath(primary))))
+            {
+                errorCode = ErrorCodes.InvalidParameter;
+                errorMessage = $"'{match.Info.Path}' is the primary project, not a reference project.";
+                return null;
+            }
+
+            return match.Project;
+        }
+
+        /// <summary>
+        /// Opens a project as a secondary (reference) project in the attached TIA Portal. Does not start TIA Portal.
+        /// </summary>
+        public Project OpenSecondaryProject(string projectPath)
+        {
+            lock (_lock)
+            {
+                DropPortalIfDead();
+                if (_tiaPortal == null)
+                {
+                    throw new InvalidOperationException("No TIA Portal is attached. Open the primary project first.");
+                }
+
+                _logger.LogInformation("Opening reference project: {ProjectPath}", projectPath);
+                return _tiaPortal.Projects.Open(new FileInfo(projectPath), null, ProjectOpenMode.Secondary);
+            }
+        }
+
+        private static ProjectCandidate ToCandidate(Project project)
+        {
+            bool? isPrimary;
+            try
+            {
+                isPrimary = project.IsPrimary;
+            }
+            catch (Exception)
+            {
+                isPrimary = null;
+            }
+
+            string name;
+            try
+            {
+                name = project.Name;
+            }
+            catch (Exception)
+            {
+                name = string.Empty;
+            }
+
+            return new ProjectCandidate(name, SafeProjectPath(project), isPrimary);
+        }
+
+        private static string SafeProjectPath(Project project)
+        {
+            try
+            {
+                return project.Path?.FullName ?? string.Empty;
+            }
+            catch (Exception)
+            {
+                return string.Empty;
+            }
         }
 
         private static FileInfo? ProjectPathOf(TiaPortalProcess process)

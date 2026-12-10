@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -582,7 +583,7 @@ namespace TiaPortalMcpServer
             }
         }
 
-        [McpServerTool(ReadOnly = true, Idempotent = true, OpenWorld = true), Description("Retrieve current TIA Portal session information including whether a project is open, project name, path, and portal instance status. Returns session metadata. No prerequisites. Use this to check session state before performing operations that require an open project.")]
+        [McpServerTool(ReadOnly = true, Idempotent = true, OpenWorld = true), Description("Retrieve current TIA Portal session information: whether a project is open, the name and path of the project the tools work on (always the primary project, never a reference project), the portal instance status, and openProjects: every project open in the attached TIA Portal with its name, path, role (primary, secondary or unknown) and whether the tools use it. No prerequisites. Use this to check session state before performing operations that require an open project.")]
         public CallToolResult projects_get_session_info()
         {
             _logger.LogInformation("projects_get_session_info called");
@@ -591,13 +592,26 @@ namespace TiaPortalMcpServer
             {
                 var (hasProject, projectName, projectPath) = _sessionManager.GetSessionInfo();
 
+                var openProjects = new List<OpenProjectInfo>();
+                foreach (var entry in _portalService.GetOpenProjects())
+                {
+                    openProjects.Add(new OpenProjectInfo
+                    {
+                        Name = entry.Info.Name,
+                        Path = entry.Info.Path,
+                        Role = entry.Info.IsPrimary == true ? "primary" : entry.Info.IsPrimary == false ? "secondary" : "unknown",
+                        UsedByTools = projectPath != null && ProjectSelection.SamePath(entry.Info.Path, projectPath)
+                    });
+                }
+
                 return McpToolResults.From(
                     ToolResponse<object>.CreateSuccess(new
                     {
                         hasOpenProject = hasProject,
                         projectName = projectName,
                         projectPath = projectPath,
-                        portalActive = _portalService.IsPortalActive
+                        portalActive = _portalService.IsPortalActive,
+                        openProjects = openProjects
                     })
                 );
             }
@@ -612,6 +626,174 @@ namespace TiaPortalMcpServer
                     )
                 );
             }
+        }
+
+        [McpServerTool(ReadOnly = true, Idempotent = true, OpenWorld = true), Description("List the reference (secondary) projects open in the attached TIA Portal, for example through Reference projects > Open reference project, with name, path and devices; each device with its group path, PLC software and Software Units. Use a returned path or name as referenceProjectPath in compare_software and compare_hardware. Nothing is changed. Prerequisites: Project must be open.")]
+        public CallToolResult projects_reference_list()
+        {
+            _logger.LogInformation("projects_reference_list called");
+            try
+            {
+                var primary = _sessionManager.CurrentProject;
+                if (primary == null)
+                {
+                    return McpToolResults.From(ToolResponse<List<ReferenceProjectInfo>>.CreateError(ErrorCodes.NoProject, "No project is currently open. Use projects_open first."));
+                }
+
+                var primaryPath = _sessionManager.CurrentProjectPath;
+                var references = new List<ReferenceProjectInfo>();
+                foreach (var entry in _portalService.GetOpenProjects())
+                {
+                    if (entry.Info.IsPrimary == true || ProjectSelection.SamePath(entry.Info.Path, primaryPath))
+                    {
+                        continue;
+                    }
+
+                    references.Add(DescribeReference(entry.Project, entry.Info));
+                }
+
+                return McpToolResults.From(ToolResponse<List<ReferenceProjectInfo>>.CreateSuccess(references));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in projects_reference_list");
+                return McpToolResults.From(ToolResponse<List<ReferenceProjectInfo>>.CreateError(ErrorCodes.TiaError, $"Error: {ex.Message}", ex.ToString()));
+            }
+        }
+
+        [McpServerTool(Destructive = false, OpenWorld = true), Description("Open a project as a reference (secondary, read-only) project next to the open primary project, for compare_software and compare_hardware. Never opens it as the primary project, never starts TIA Portal and never saves. Projects protected by user management cannot be opened here: open them in TIA Portal through Reference projects > Open reference project instead. Returns the project with its devices. Prerequisites: a primary project must be open; the project file must exist.")]
+        public CallToolResult projects_reference_open(
+            [Description("Full path of the project file, e.g. 'C:\\Projects\\Line\\Line.ap21'")] string projectPath)
+        {
+            _logger.LogInformation("projects_reference_open called with projectPath='{ProjectPath}'", projectPath);
+            try
+            {
+                var primary = _sessionManager.CurrentProject;
+                if (primary == null)
+                {
+                    return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.NoProject, "No primary project is open. A reference project can only be opened next to one."));
+                }
+
+                if (string.IsNullOrWhiteSpace(projectPath) || !File.Exists(projectPath))
+                {
+                    return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.InvalidParameter, $"Project file '{projectPath}' does not exist"));
+                }
+
+                if (ProjectSelection.SamePath(projectPath, _sessionManager.CurrentProjectPath))
+                {
+                    return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.InvalidParameter, $"'{projectPath}' is the primary project"));
+                }
+
+                foreach (var entry in _portalService.GetOpenProjects())
+                {
+                    if (ProjectSelection.SamePath(entry.Info.Path, projectPath))
+                    {
+                        if (entry.Info.IsPrimary == true)
+                        {
+                            return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.InvalidParameter, $"'{projectPath}' is the primary project"));
+                        }
+
+                        var already = DescribeReference(entry.Project, entry.Info);
+                        already.Messages = new List<string> { "The project was already open as a reference project." };
+                        return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateSuccess(already));
+                    }
+                }
+
+                var opened = _portalService.OpenSecondaryProject(Path.GetFullPath(projectPath));
+                if (opened.IsPrimary)
+                {
+                    // Must not happen with ProjectOpenMode.Secondary; never leave a second primary project behind.
+                    _logger.LogError("TIA Portal opened '{ProjectPath}' as primary project although secondary was requested", projectPath);
+                    return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.TiaError, $"TIA Portal opened '{projectPath}' as primary project. Close it in TIA Portal without saving."));
+                }
+
+                var info = DescribeReference(opened, new ProjectCandidate(opened.Name, opened.Path.FullName, false));
+                return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateSuccess(info));
+            }
+            catch (COMException comEx)
+            {
+                _logger.LogError(comEx, "COM error in projects_reference_open");
+                return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.ComError, $"COM error: {comEx.Message}", comEx.ToString()));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in projects_reference_open");
+                return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.TiaError, $"Error opening reference project: {ex.Message}", ex.ToString()));
+            }
+        }
+
+        [McpServerTool(Destructive = false, OpenWorld = true), Description("Close a reference (secondary) project without saving. Refuses the primary project and any project TIA Portal does not report as secondary, so it can never close the project you work in. Prerequisites: the project must be open as a reference project; see projects_reference_list.")]
+        public CallToolResult projects_reference_close(
+            [Description("The reference project: its project file path, project directory or name, as projects_reference_list shows it")] string referenceProjectPath)
+        {
+            _logger.LogInformation("projects_reference_close called with referenceProjectPath='{Reference}'", referenceProjectPath);
+            try
+            {
+                var primary = _sessionManager.CurrentProject;
+                var reference = _portalService.FindReferenceProject(primary, referenceProjectPath, out var errorCode, out var errorMessage);
+                if (reference == null)
+                {
+                    return McpToolResults.From(ToolResponse<object>.CreateError(errorCode, errorMessage));
+                }
+
+                if (reference.IsPrimary || primary == null || ProjectSelection.SamePath(reference.Path.FullName, _sessionManager.CurrentProjectPath))
+                {
+                    return McpToolResults.From(ToolResponse<object>.CreateError(ErrorCodes.InvalidParameter, $"'{reference.Path.FullName}' is not a reference project next to the open primary project; it was not closed."));
+                }
+
+                var name = reference.Name;
+                var path = reference.Path.FullName;
+                reference.Close();
+                _logger.LogInformation("Reference project '{ProjectName}' closed", name);
+                return McpToolResults.From(ToolResponse<object>.CreateSuccess(new { closed = true, name, path }));
+            }
+            catch (COMException comEx)
+            {
+                _logger.LogError(comEx, "COM error in projects_reference_close");
+                return McpToolResults.From(ToolResponse<object>.CreateError(ErrorCodes.ComError, $"COM error: {comEx.Message}", comEx.ToString()));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in projects_reference_close");
+                return McpToolResults.From(ToolResponse<object>.CreateError(ErrorCodes.TiaError, $"Error closing reference project: {ex.Message}", ex.ToString()));
+            }
+        }
+
+        private ReferenceProjectInfo DescribeReference(Project project, ProjectCandidate info)
+        {
+            var result = new ReferenceProjectInfo
+            {
+                Name = info.Name,
+                Path = info.Path,
+                Role = info.IsPrimary == false ? "secondary" : "unknown"
+            };
+
+            var messages = new List<string>();
+            foreach (var entry in _portalService.GetDevicesWithGroupPaths(project))
+            {
+                var device = new ReferenceDeviceInfo { Name = entry.Device.Name, GroupPath = entry.GroupPath };
+                try
+                {
+                    var software = _portalService.GetPlcSoftware(entry.Device);
+                    if (software != null)
+                    {
+                        device.PlcSoftware = software.Name;
+                        foreach (var unit in _portalService.GetSoftwareUnits(software) ?? new List<Siemens.Engineering.SW.Units.PlcUnitBase>())
+                        {
+                            device.SoftwareUnits.Add(unit.Name);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    messages.Add($"Device '{entry.Device.Name}': {ex.Message}");
+                }
+
+                result.Devices.Add(device);
+            }
+
+            result.Messages = messages.Count > 0 ? messages : null;
+            return result;
         }
     }
 }

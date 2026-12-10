@@ -5,7 +5,7 @@ CLI to install and manage [TIA Portal MCP Server](https://github.com/chewcw/tia-
 ## Requirements
 
 - Node.js >= 20
-- Windows machine with Siemens TIA Portal V20 installed (for the server)
+- Windows machine with Siemens TIA Portal V21 installed (for the server)
 
 ## Installation
 

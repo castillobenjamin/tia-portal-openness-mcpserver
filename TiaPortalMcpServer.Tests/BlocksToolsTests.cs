@@ -99,6 +99,22 @@ namespace TiaPortalMcpServer.Tests
         }
 
         [Fact]
+        public void DeleteBlock_NoProject_ReturnsError()
+        {
+            // Arrange
+            var sessionManager = ServiceProvider.GetRequiredService<TiaPortalSessionManager>();
+            sessionManager.CloseCurrentProject();
+
+            // Act
+            var result = _blocksTools.blocks_delete("TestDevice", "TestBlock", deleteInstanceDbs: true, dryRun: true);
+
+            // Assert
+            var response = ParseToolResult<object>(result);
+            Assert.False(response.Success);
+            Assert.Equal(ErrorCodes.NoProject, response.ErrorCode);
+        }
+
+        [Fact]
         public void ExportAllAsDocuments_NoProject_ReturnsError()
         {
             // Arrange

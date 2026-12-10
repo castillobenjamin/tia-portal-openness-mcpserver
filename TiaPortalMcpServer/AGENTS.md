@@ -6,7 +6,7 @@ Purpose
 
 Project Snapshot
 - Current target: .NET Framework 4.8 (`net48`).
-- Domain: Siemens TIA Portal v20 Openness API/SDK.
+- Domain: Siemens TIA Portal V21 Openness API/SDK.
 - Role: MCP server that exposes safe, structured tooling to clients.
 
 Core Principles

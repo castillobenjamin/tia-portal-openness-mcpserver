@@ -15,7 +15,7 @@ The server provides tool groups for:
 - project lifecycle (`projects_create`, `projects_open`, `projects_open_with_upgrade`, `projects_save`, `projects_save_as`, `projects_close`, `projects_get_session_info`)
 - hardware and device management (`devices_list`, `devices_create`, `devices_delete`, `devices_get_attributes`, `devices_set_attribute`, `devices_get_app_id`, `devices_set_app_id`, `devices_search_catalog`)
 - device item management (`deviceitems_list`, `deviceitems_get_attributes`, `deviceitems_plug_move`, `deviceitems_copy`, `deviceitems_delete`, `catalog_search_device_items`)
-- PLC software and block operations (`software_add_block`, `blocks_list`, `software_get_block_hierarchy`, `software_units_list`)
+- PLC software and block operations (`software_add_block`, `blocks_list`, `blocks_delete`, `software_get_block_hierarchy`, `software_units_list`)
 - PLC software discovery (`software_paths_list` for every PLC and Software Unit in the project, `software_tree_get` for the project tree of one of them)
 - Software Units: block, tag and software tools take an optional `unitName` to work inside a Software Unit instead of the device's main PLC software; `software_units_list` lists the available units
 - tag and tag-table management (`tags_create`, `tags_list`, `tags_tagtable_create`, `tags_tagtable_list`, `tags_tagtable_get`, `tags_tagtable_delete`, `tags_tagtable_open_editor`, `tags_group_create`, `tags_group_list`, `tags_group_find`, `tags_group_delete`, `tags_group_system_get`, `tags_constants_user_list`, `tags_constants_system_list`)
@@ -25,6 +25,7 @@ The server provides tool groups for:
 - `preservePath` on the exchange tools mirrors the TIA project tree (`Program blocks/...`, `PLC data types/...`, `PLC tags/...`) on export and reads it back on import
 - hardware configuration export as AutomationML (`cax_export`, with an optional `normalize` for byte-identical repeat exports)
 - hardware parameter snapshots for review in git (`hardware_snapshot`): F-parameters, channel settings, PROFINET timing and the other attributes the AML leaves out
+- offline/offline compare with a reference project open in the same TIA Portal (`projects_reference_list`, `projects_reference_open`, `projects_reference_close`, `compare_software` incl. single Software Units, `compare_hardware`), written as deterministic JSON for review in git; the tools always work on the primary project, never on a reference project
 - compilation with each error and warning reported with its object path (`compilation_project`, `compilation_software` incl. single Software Units, `compilation_block`, `compilation_hmi`)
 - file import and validation (`files_read_csv`, `files_read_excel`, `files_list_sheets`, `files_validate_format`, `files_get_info`)
 - HMI targets (`hmi_targets_list`, `hmi_targets_get`, `hmi_targets_validate`)
@@ -45,7 +46,7 @@ All active tools are declared in `TiaPortalMcpServer/Tools/`.
 ## Requirements
 
 - Windows machine.
-- Siemens TIA Portal V20 installed and licensed.
+- Siemens TIA Portal V21 installed and licensed.
 - User account in the `TIA Portal Openness Users` group.
 - .NET Framework 4.8 runtime/developer pack (for building/running `net48` project).
 
@@ -115,8 +116,8 @@ Current keys include:
 
 This project depends on Siemens Openness assemblies and cannot be built from public NuGet packages alone on generic hosted runners.
 
-- `Siemens.Engineering.dll` must be resolvable via installed TIA Portal V20 or `TiaPortalLocation`.
-- For CI, use a self-hosted Windows runner with TIA Portal V20 installed (or provide the required private assembly bundle).
+- The Openness assemblies (`Siemens.Engineering.Base.dll` and siblings in `PublicAPI\V21\net48`) must be resolvable via installed TIA Portal V21 or `TiaPortalLocation`.
+- For CI, use a self-hosted Windows runner with TIA Portal V21 installed (or provide the required private assembly bundle).
 
 ## Repository layout
 

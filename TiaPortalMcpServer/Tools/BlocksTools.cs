@@ -531,6 +531,62 @@ namespace TiaPortalMcpServer
 
         #region Block Management Tools
 
+        [McpServerTool(Destructive = true, OpenWorld = true), Description("Delete a program block (FB, FC, OB or DB) from the PLC software. The block is searched in all block groups. For a function block, every instance DB of it is listed; set deleteInstanceDbs=true to delete them too, otherwise they are kept and will not compile. Calls and multi-instances of the block in other blocks are not changed: compile afterwards to find them. Returns the block and its instance DBs with type, number, group path and whether each was deleted. The project is not saved: call projects_save to keep the change, or close without saving to undo it. Prerequisites: Project must be open, device must exist, block must exist. Use dryRun=true to see what would be deleted without deleting.")]
+        public CallToolResult blocks_delete(
+            [Description("Device name")] string deviceName,
+            [Description("Exact block name")] string blockName,
+            [Description("If true and the block is a function block, also delete its instance DBs")] bool deleteInstanceDbs = false,
+            [Description("If true, only report what would be deleted")] bool dryRun = false,
+            [Description("Software Unit name. Leave empty for the device's main PLC software.")] string unitName = "")
+        {
+            _logger.LogInformation("blocks_delete called with deviceName='{DeviceName}', blockName='{BlockName}', deleteInstanceDbs={DeleteInstanceDbs}, dryRun={DryRun}", deviceName, blockName, deleteInstanceDbs, dryRun);
+
+            try
+            {
+                var project = _sessionManager.CurrentProject;
+                if (project == null)
+                {
+                    return McpToolResults.From(ToolResponse<BlockDeleteResult>.CreateError(ErrorCodes.NoProject, "No project is currently open"));
+                }
+
+                if (string.IsNullOrWhiteSpace(blockName))
+                {
+                    return McpToolResults.From(ToolResponse<BlockDeleteResult>.CreateError(ErrorCodes.InvalidParameter, "blockName is required"));
+                }
+
+                var plcScope = _sessionManager.PortalService.ResolvePlcScope(project, deviceName, unitName, out var scopeErrorCode, out var scopeError);
+                if (plcScope == null)
+                {
+                    return McpToolResults.From(ToolResponse<BlockDeleteResult>.CreateError(scopeErrorCode, scopeError));
+                }
+
+                var found = _sessionManager.PortalService.FindBlockWithGroupPath(plcScope.BlockGroup, blockName.Trim());
+                if (found.Block == null)
+                {
+                    return McpToolResults.From(ToolResponse<BlockDeleteResult>.CreateError(ErrorCodes.BlockNotFound, $"Block '{blockName}' not found"));
+                }
+
+                var instanceDbs = new List<(PlcBlock Block, string GroupPath)>();
+                if (found.Block is FB)
+                {
+                    foreach (var entry in _sessionManager.PortalService.GetBlocksWithGroupPaths(plcScope.BlockGroup))
+                    {
+                        if (entry.Block is InstanceDB instanceDb && string.Equals(instanceDb.InstanceOfName, found.Block.Name, StringComparison.Ordinal))
+                        {
+                            instanceDbs.Add(entry);
+                        }
+                    }
+                }
+
+                return McpToolResults.From(_blocksAdapter.DeleteBlock((found.Block, found.GroupPath), instanceDbs, deleteInstanceDbs, dryRun));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Unexpected error in blocks_delete");
+                return McpToolResults.From(ToolResponse<BlockDeleteResult>.CreateError(ErrorCodes.TiaError, "Unexpected error", ex.Message));
+            }
+        }
+
         [McpServerTool(Destructive = true, OpenWorld = true), Description("Delete a User-Defined Type (UDT) from the PLC project. Returns success confirmation. Prerequisites: Project must be open, UDT must exist. Use dryRun=true to validate deletion without removing. Warning: Deletion fails if UDT is referenced by other blocks or tags. Check dependencies first with blocks_fingerprints_get.")]
         public CallToolResult blocks_udt_delete(
             [Description("Device name")] string deviceName,

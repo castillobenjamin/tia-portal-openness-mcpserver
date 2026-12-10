@@ -12,46 +12,49 @@ This server provides tools for:
 
 ## Prerequisites
 
-- **TIA Portal V20** installed and licensed on the host machine
+- **TIA Portal V21** installed and licensed on the host machine
 - **.NET Framework 4.8**
 - The server runs on stdio transport for MCP communication
 - Default network endpoint (if a network transport is enabled): `127.0.0.1:3000` — override with environment variables `MCP_HOST` / `MCP_PORT` or configuration keys `MCP:Host` / `MCP:Port`
 
 ### CI Build Requirement
 
-The server project cannot be built from nuget.org packages alone. The Siemens TIA Openness NuGet package only wires up references; it still expects `Siemens.Engineering.dll` to be available through `TiaPortalLocation` or a matching TIA Portal registry entry.
+The server project cannot be built from nuget.org packages alone. The Siemens TIA Openness NuGet package only wires up references; it still expects the Openness assemblies (`Siemens.Engineering.Base.dll`, `Siemens.Engineering.Step7.dll`, ...) in `<TiaPortalLocation>\PublicAPI\V21\net48`, found through `TiaPortalLocation` or a matching TIA Portal registry entry. From V21 there is no single `Siemens.Engineering.dll`.
 
-The release workflow uses `windows-latest` and stages a private zip bundle from a GitHub Release asset containing the TIA Portal V20 `PublicAPI\V20` assemblies.
+The release workflow uses `windows-latest` and stages a private zip bundle from a GitHub Release asset containing the TIA Portal V21 `PublicAPI\V21\net48` assemblies.
 
 Configure these repository variables:
 
 - `TIA_PUBLICAPI_RELEASE_REPOSITORY`: artifact repository in `owner/repo` format
 - `TIA_PUBLICAPI_RELEASE_TAG`: release tag that contains the zip asset
-- `TIA_PUBLICAPI_RELEASE_ASSET_NAME`: zip asset name, for example `PortalV20-PublicAPI-V20.zip`
+- `TIA_PUBLICAPI_RELEASE_ASSET_NAME`: zip asset name, for example `PortalV21-PublicAPI-V21.zip`
 
 Configure this repository secret:
 
 - `TIA_PUBLICAPI_GITHUB_TOKEN`: token with read access to the artifact repository release assets
 
-The bundle must contain `Siemens.Engineering.dll` somewhere in the archive. Two layouts are accepted:
+The bundle must contain `Siemens.Engineering.Base.dll` somewhere in the archive; the workflow takes every file in the folder that holds it. Copy them from `C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48` on a machine with TIA Portal V21. Two layouts are accepted:
 
-1. **Preferred** – DLL already nested under a `PublicAPI\V20` directory tree:
+1. **Preferred** – DLLs already nested under a `PublicAPI\V21\net48` directory tree:
    ```text
-   <some-root>\PublicAPI\V20\Siemens.Engineering.dll
+   <some-root>\PublicAPI\V21\net48\Siemens.Engineering.Base.dll
    ```
    The workflow derives `TiaPortalLocation` from `<some-root>` and passes it to MSBuild automatically.
 
-2. **Flat** – DLL (and sibling assemblies) at the archive root or any other location *not* containing `PublicAPI\V20` in the path:
+2. **Flat** – DLLs at the archive root or any other location *not* containing `PublicAPI\V21\net48` in the path:
    ```text
-   Siemens.Engineering.dll
-   Siemens.Engineering.Hmi.dll
+   Siemens.Engineering.Base.dll
+   Siemens.Engineering.Step7.dll
+   Siemens.Engineering.WinCCUnified.dll
    ...
    ```
-   The workflow automatically constructs the expected `PublicAPI\V20` directory tree from the DLL's source directory so that MSBuild can resolve `TiaPortalLocation`.
+   The workflow automatically constructs the expected `PublicAPI\V21\net48` directory tree from the DLLs' source directory so that MSBuild can resolve `TiaPortalLocation`.
+
+The TIA Portal major version (`21`) is set in three places that must agree: the `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` package version in the csproj, `RegisterSiemensAssembly` in `Program.cs`, and `$tiaMajorVersion` in `.github/workflows/release.yml`.
 
 ## Installation
 
-1. Ensure TIA Portal V20 is installed at the default location
+1. Ensure TIA Portal V21 is installed at the default location
 2. Build the project:
    ```bash
    dotnet build
@@ -81,6 +84,21 @@ npx @chewcw/tia-portal-openness-mcpserver update
 - `projects_close` - Close the current project
 - `projects_save` - Save the current project
 - `projects_save_as` - Save the current project to a new, empty directory and continue with the copy
+
+All tools work on the primary project of the attached TIA Portal (the one Openness reports as primary, or else the one at the TIA Portal process's project path), never on a reference (secondary) project, whatever order TIA Portal lists the open projects in. `projects_get_session_info` lists every open project with its role.
+
+### Offline/Offline Compare
+Compare the open project with a reference project, like TIA Portal's *Compare offline/offline*. The reference project must be open in the same TIA Portal as a reference (secondary) project: open it in TIA Portal (*Reference projects → Open reference project*) or with `projects_reference_open`.
+
+- `projects_reference_list` - List the open reference projects with their devices, PLC software and Software Units
+- `projects_reference_open(projectPath)` - Open a project as a reference project next to the primary one; never as primary, never saves, does not start TIA Portal. Projects protected by user management must be opened in TIA Portal instead
+- `projects_reference_close(referenceProjectPath)` - Close a reference project without saving; refuses the primary project and anything TIA Portal does not report as secondary
+- `compare_software(deviceName, referenceProjectPath, exportPath, fileName = "", referenceDeviceName = "", unitName = "")` - Compare the PLC software (`PlcSoftware.CompareTo`); with `unitName`, only that Software Unit's part of the result is written
+- `compare_hardware(deviceName, referenceProjectPath, exportPath, fileName = "", referenceDeviceName = "")` - Compare the device (`Device.CompareTo`)
+
+`referenceProjectPath` takes the project file, the project directory or the project name. The reference device defaults to the same name; when it does not exist (or has no PLC software), the result is a single `RightMissing` element instead of an error. Left is the open project, right the reference project: `LeftMissing` means only in the reference project, `RightMissing` only in the open project.
+
+The result file (default `<device>[_<unit>]_vs_<reference project>.software.json` or `<device>_vs_<reference project>.hardware.json` in `exportPath`) is JSON with one line per element: `path` (names joined with `/`), `state` (the `CompareResultState` member), `left`, `right` and `detail` (TIA Portal's detailed information). A folder whose contents are identical is one line without its contents. Siblings are sorted by name and the file holds no timestamps; UTF-8 without BOM, LF line endings, and an unchanged file is not rewritten, so the same compare gives the same bytes. The response gives the counts per state and the paths that are different (`ObjectsDifferent` and the folder states whose own state differs), `LeftMissing` or `RightMissing`, up to 200 per list.
 
 ### Device
 - `devices_list` - List all devices in the project
@@ -138,6 +156,7 @@ The block, tag and software tools below (and the advanced block tools) take an o
 - `blocks_prodiag_assigned_set` - Set ProDiag assignment for a member
 - `blocks_prodiag_attributes_get` - Get ProDiag attributes
 - `blocks_prodiag_export_csv` - Export ProDiag to CSV
+- `blocks_delete` - Delete a block (FB, FC, OB or DB), optionally with the instance DBs of an FB; does not save the project
 - `blocks_udt_delete` - Delete a UDT
 - `blocks_system_types_list` - List system types
 - `blocks_user_types_list` - List user types
@@ -323,7 +342,7 @@ This will allow you to interactively test all available tools.
 
 ## Limitations
 
-- Requires TIA Portal V20 on Windows
+- Requires TIA Portal V21 on Windows
 - No authentication beyond MCP protocol
 - Some advanced block operations (e.g., WebServer page generation, loadable generation) are not yet exposed as tools
 
