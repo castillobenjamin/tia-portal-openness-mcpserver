@@ -453,7 +453,7 @@ namespace TiaPortalMcpServer.Services
             if (matches.Count == 0)
             {
                 errorCode = ErrorCodes.ProjectNotFound;
-                errorMessage = $"No open project matches '{reference}'. Open it in TIA Portal as a reference project first. Open projects: " +
+                errorMessage = $"No open project matches '{reference}'. {ProjectSelection.ReferenceProjectSource} Open projects: " +
                     (open.Count == 0 ? "none" : string.Join(", ", open.Select(p => p.Info.Path)));
                 return null;
             }

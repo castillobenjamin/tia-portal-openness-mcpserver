@@ -25,7 +25,7 @@ The server provides tool groups for:
 - `preservePath` on the exchange tools mirrors the TIA project tree (`Program blocks/...`, `PLC data types/...`, `PLC tags/...`) on export and reads it back on import
 - hardware configuration export as AutomationML (`cax_export`, with an optional `normalize` for byte-identical repeat exports)
 - hardware parameter snapshots for review in git (`hardware_snapshot`): F-parameters, channel settings, PROFINET timing and the other attributes the AML leaves out
-- offline/offline compare with a reference project open in the same TIA Portal (`projects_reference_list`, `projects_reference_open`, `projects_reference_close`, `compare_software` incl. single Software Units, `compare_hardware`), written as deterministic JSON for review in git; the tools always work on the primary project, never on a reference project
+- offline/offline compare with a reference project opened through the server (`projects_reference_list`, `projects_reference_open`, `projects_reference_close`, `compare_software` incl. single Software Units, `compare_hardware`), written as deterministic JSON for review in git; the tools always work on the primary project, never on a reference project. Reference projects opened in the TIA Portal UI are not visible to Openness, and projects protected by user management cannot be opened through it
 - compilation with each error and warning reported with its object path (`compilation_project`, `compilation_software` incl. single Software Units, `compilation_block`, `compilation_hmi`)
 - file import and validation (`files_read_csv`, `files_read_excel`, `files_list_sheets`, `files_validate_format`, `files_get_info`)
 - HMI targets (`hmi_targets_list`, `hmi_targets_get`, `hmi_targets_validate`)

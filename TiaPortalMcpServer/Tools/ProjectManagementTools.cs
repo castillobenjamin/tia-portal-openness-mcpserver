@@ -628,7 +628,7 @@ namespace TiaPortalMcpServer
             }
         }
 
-        [McpServerTool(ReadOnly = true, Idempotent = true, OpenWorld = true), Description("List the reference (secondary) projects open in the attached TIA Portal, for example through Reference projects > Open reference project, with name, path and devices; each device with its group path, PLC software and Software Units. Use a returned path or name as referenceProjectPath in compare_software and compare_hardware. Nothing is changed. Prerequisites: Project must be open.")]
+        [McpServerTool(ReadOnly = true, Idempotent = true, OpenWorld = true), Description("List the secondary projects open in the attached TIA Portal (opened with projects_reference_open) with name, path and devices; each device with its group path, PLC software and Software Units. Reference projects opened in the TIA Portal user interface are not visible to Openness and are not listed. Use a returned path or name as referenceProjectPath in compare_software and compare_hardware. Nothing is changed. Prerequisites: Project must be open.")]
         public CallToolResult projects_reference_list()
         {
             _logger.LogInformation("projects_reference_list called");
@@ -661,7 +661,7 @@ namespace TiaPortalMcpServer
             }
         }
 
-        [McpServerTool(Destructive = false, OpenWorld = true), Description("Open a project as a reference (secondary, read-only) project next to the open primary project, for compare_software and compare_hardware. Never opens it as the primary project, never starts TIA Portal and never saves. Projects protected by user management cannot be opened here: open them in TIA Portal through Reference projects > Open reference project instead. Returns the project with its devices. Prerequisites: a primary project must be open; the project file must exist.")]
+        [McpServerTool(Destructive = false, OpenWorld = true), Description("Open a project as a reference (secondary, read-only) project next to the open primary project, for compare_software and compare_hardware. Never opens it as the primary project, never starts TIA Portal and never saves. This is the only way to get a reference project the compare tools can use: reference projects opened in the TIA Portal user interface are not visible to Openness. " + ProjectSelection.ProtectedProjectNote + " Returns the project with its devices. Prerequisites: a primary project must be open; the project file must exist.")]
         public CallToolResult projects_reference_open(
             [Description("Full path of the project file, e.g. 'C:\\Projects\\Line\\Line.ap21'")] string projectPath)
         {
@@ -718,7 +718,7 @@ namespace TiaPortalMcpServer
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error in projects_reference_open");
-                return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.TiaError, $"Error opening reference project: {ex.Message}", ex.ToString()));
+                return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.TiaError, $"Error opening reference project: {ex.Message} If the project is protected: {ProjectSelection.ProtectedProjectNote}", ex.ToString()));
             }
         }
 

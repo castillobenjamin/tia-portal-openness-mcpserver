@@ -88,10 +88,14 @@ npx @chewcw/tia-portal-openness-mcpserver update
 All tools work on the primary project of the attached TIA Portal (the one Openness reports as primary, or else the one at the TIA Portal process's project path), never on a reference (secondary) project, whatever order TIA Portal lists the open projects in. `projects_get_session_info` lists every open project with its role.
 
 ### Offline/Offline Compare
-Compare the open project with a reference project, like TIA Portal's *Compare offline/offline*. The reference project must be open in the same TIA Portal as a reference (secondary) project: open it in TIA Portal (*Reference projects → Open reference project*) or with `projects_reference_open`.
+Compare the open project with a reference project, like TIA Portal's *Compare offline/offline*. The reference project must be open as a secondary project in the same TIA Portal, opened with `projects_reference_open`.
+
+Limits, found in a live run with TIA Portal V21:
+- **Reference projects opened in the TIA Portal user interface** (*Reference projects → Open reference project*) **are not visible to Openness.** They are not in `TiaPortal.Projects`, so `projects_reference_list` does not list them and the compare tools cannot use them.
+- **Projects protected by user management (UMAC) cannot be opened as reference projects.** Openness only offers a `UmacDelegate`: a callback that must fill in user name and password itself. It cannot show TIA Portal's logon dialog, and the server never takes or stores credentials, so `projects_reference_open` fails with TIA Portal's "The project is protected" message. Together with the first point, a protected project cannot be compared through this server; compare it in TIA Portal itself.
 
 - `projects_reference_list` - List the open reference projects with their devices, PLC software and Software Units
-- `projects_reference_open(projectPath)` - Open a project as a reference project next to the primary one; never as primary, never saves, does not start TIA Portal. Projects protected by user management must be opened in TIA Portal instead
+- `projects_reference_open(projectPath)` - Open a project as a reference project next to the primary one; never as primary, never saves, does not start TIA Portal. Not for projects protected by user management (see above)
 - `projects_reference_close(referenceProjectPath)` - Close a reference project without saving; refuses the primary project and anything TIA Portal does not report as secondary
 - `compare_software(deviceName, referenceProjectPath, exportPath, fileName = "", referenceDeviceName = "", unitName = "")` - Compare the PLC software (`PlcSoftware.CompareTo`); with `unitName`, only that Software Unit's part of the result is written
 - `compare_hardware(deviceName, referenceProjectPath, exportPath, fileName = "", referenceDeviceName = "")` - Compare the device (`Device.CompareTo`)
