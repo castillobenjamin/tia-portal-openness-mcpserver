@@ -85,6 +85,21 @@ npx @chewcw/tia-portal-openness-mcpserver update
 - `projects_save` - Save the current project
 - `projects_save_as` - Save the current project to a new, empty directory and continue with the copy
 
+All tools work on the primary project of the attached TIA Portal (the one Openness reports as primary, or else the one at the TIA Portal process's project path), never on a reference (secondary) project, whatever order TIA Portal lists the open projects in. `projects_get_session_info` lists every open project with its role.
+
+### Offline/Offline Compare
+Compare the open project with a reference project, like TIA Portal's *Compare offline/offline*. The reference project must be open in the same TIA Portal as a reference (secondary) project: open it in TIA Portal (*Reference projects → Open reference project*) or with `projects_reference_open`.
+
+- `projects_reference_list` - List the open reference projects with their devices, PLC software and Software Units
+- `projects_reference_open(projectPath)` - Open a project as a reference project next to the primary one; never as primary, never saves, does not start TIA Portal. Projects protected by user management must be opened in TIA Portal instead
+- `projects_reference_close(referenceProjectPath)` - Close a reference project without saving; refuses the primary project and anything TIA Portal does not report as secondary
+- `compare_software(deviceName, referenceProjectPath, exportPath, fileName = "", referenceDeviceName = "", unitName = "")` - Compare the PLC software (`PlcSoftware.CompareTo`); with `unitName`, only that Software Unit's part of the result is written
+- `compare_hardware(deviceName, referenceProjectPath, exportPath, fileName = "", referenceDeviceName = "")` - Compare the device (`Device.CompareTo`)
+
+`referenceProjectPath` takes the project file, the project directory or the project name. The reference device defaults to the same name; when it does not exist (or has no PLC software), the result is a single `RightMissing` element instead of an error. Left is the open project, right the reference project: `LeftMissing` means only in the reference project, `RightMissing` only in the open project.
+
+The result file (default `<device>[_<unit>]_vs_<reference project>.software.json` or `<device>_vs_<reference project>.hardware.json` in `exportPath`) is JSON with one line per element: `path` (names joined with `/`), `state` (the `CompareResultState` member), `left`, `right` and `detail` (TIA Portal's detailed information). A folder whose contents are identical is one line without its contents. Siblings are sorted by name and the file holds no timestamps; UTF-8 without BOM, LF line endings, and an unchanged file is not rewritten, so the same compare gives the same bytes. The response gives the counts per state and the paths that are different (`ObjectsDifferent` and the folder states whose own state differs), `LeftMissing` or `RightMissing`, up to 200 per list.
+
 ### Device
 - `devices_list` - List all devices in the project
 - `devices_create` - Add a new device to the project
