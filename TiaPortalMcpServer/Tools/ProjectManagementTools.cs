@@ -661,11 +661,13 @@ namespace TiaPortalMcpServer
             }
         }
 
-        [McpServerTool(Destructive = false, OpenWorld = true), Description("Open a project as a reference (secondary, read-only) project next to the open primary project, for compare_software and compare_hardware. Never opens it as the primary project, never starts TIA Portal and never saves. This is the only way to get a reference project the compare tools can use: reference projects opened in the TIA Portal user interface are not visible to Openness. " + ProjectSelection.ProtectedProjectNote + " Returns the project with its devices. Prerequisites: a primary project must be open; the project file must exist.")]
+        [McpServerTool(Destructive = false, OpenWorld = true), Description("Open a project as a reference (secondary, read-only) project next to the open primary project, for compare_software and compare_hardware. Never opens it as the primary project, never starts TIA Portal and never saves. This is the only way to get a reference project the compare tools can use: reference projects opened in the TIA Portal user interface are not visible to Openness. " + ProjectSelection.ProtectedProjectNote + " The sign-in window waits at most " + SignInTimeoutText + " and is shown again (up to " + SignInAttemptsText + " times) when TIA Portal rejects the sign-in; the tool call waits meanwhile. Returns the project with its devices. Prerequisites: a primary project must be open; the project file must exist.")]
         public CallToolResult projects_reference_open(
-            [Description("Full path of the project file, e.g. 'C:\\Projects\\Line\\Line.ap21'")] string projectPath)
+            [Description("Full path of the project file, e.g. 'C:\\Projects\\Line\\Line.ap21'")] string projectPath,
+            [Description("If true and the project is protected by user management, show a sign-in window on this computer for the user to enter user name and password. If false, a protected project is refused")] bool promptForCredentials = false)
         {
-            _logger.LogInformation("projects_reference_open called with projectPath='{ProjectPath}'", projectPath);
+            _logger.LogInformation("projects_reference_open called with projectPath='{ProjectPath}', promptForCredentials={Prompt}", projectPath, promptForCredentials);
+            UmacSignIn? signIn = null;
             try
             {
                 var primary = _sessionManager.CurrentProject;
@@ -699,7 +701,15 @@ namespace TiaPortalMcpServer
                     }
                 }
 
-                var opened = _portalService.OpenSecondaryProject(Path.GetFullPath(projectPath));
+                var fullPath = Path.GetFullPath(projectPath);
+                UmacDelegate? umacDelegate = null;
+                if (promptForCredentials)
+                {
+                    signIn = new UmacSignIn(Path.GetFileNameWithoutExtension(fullPath), SignInTimeout, SignInAttempts, _logger);
+                    umacDelegate = signIn.Supply;
+                }
+
+                var opened = _portalService.OpenSecondaryProject(fullPath, umacDelegate);
                 if (opened.IsPrimary)
                 {
                     // Must not happen with ProjectOpenMode.Secondary; never leave a second primary project behind.
@@ -708,17 +718,59 @@ namespace TiaPortalMcpServer
                 }
 
                 var info = DescribeReference(opened, new ProjectCandidate(opened.Name, opened.Path.FullName, false));
+                if (signIn != null)
+                {
+                    var messages = info.Messages ?? new List<string>();
+                    messages.Insert(0, signIn.Requests > 0
+                        ? "Signed in through the sign-in window."
+                        : "The project is not protected; no sign-in was needed.");
+                    info.Messages = messages;
+                }
+
                 return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateSuccess(info));
             }
             catch (COMException comEx)
             {
                 _logger.LogError(comEx, "COM error in projects_reference_open");
-                return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.ComError, $"COM error: {comEx.Message}", comEx.ToString()));
+                return McpToolResults.From(SignInError(signIn) ?? ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.ComError, $"COM error: {comEx.Message}", comEx.ToString()));
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error in projects_reference_open");
-                return McpToolResults.From(ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.TiaError, $"Error opening reference project: {ex.Message} If the project is protected: {ProjectSelection.ProtectedProjectNote}", ex.ToString()));
+                var hint = promptForCredentials
+                    ? "TIA Portal did not accept the user name and password, or the user has no right to open the project."
+                    : "If the project is protected, call again with promptForCredentials=true to sign in through a window on this computer.";
+                return McpToolResults.From(SignInError(signIn) ?? ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.TiaError, $"Error opening reference project: {ex.Message} {hint}", ex.ToString()));
+            }
+        }
+
+        private const int SignInAttempts = 3;
+        private const string SignInAttemptsText = "3";
+        private const string SignInTimeoutText = "3 minutes";
+        private static readonly TimeSpan SignInTimeout = TimeSpan.FromMinutes(3);
+
+        /// <summary>
+        /// The error for an open that failed because the user did not sign in, or null when the sign-in is not the reason.
+        /// </summary>
+        private static ToolResponse<ReferenceProjectInfo>? SignInError(UmacSignIn? signIn)
+        {
+            if (signIn == null || signIn.Requests == 0)
+            {
+                return null;
+            }
+
+            switch (signIn.LastOutcome)
+            {
+                case SignInOutcome.Cancelled:
+                    return ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.UserCancelled, "The sign-in was cancelled. Nothing was opened.");
+                case SignInOutcome.TimedOut:
+                    return ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.UserCancelled, $"Nobody signed in within {SignInTimeoutText}. Nothing was opened.");
+                case SignInOutcome.Failed:
+                    return ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.TiaError, $"The sign-in window could not be shown: {signIn.LastError}. Nothing was opened.");
+                default:
+                    return signIn.AttemptsExhausted
+                        ? ToolResponse<ReferenceProjectInfo>.CreateError(ErrorCodes.TiaError, $"TIA Portal rejected the sign-in {SignInAttemptsText} times. Nothing was opened.")
+                        : null;
             }
         }
 

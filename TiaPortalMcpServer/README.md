@@ -92,10 +92,16 @@ Compare the open project with a reference project, like TIA Portal's *Compare of
 
 Limits, found in a live run with TIA Portal V21:
 - **Reference projects opened in the TIA Portal user interface** (*Reference projects → Open reference project*) **are not visible to Openness.** They are not in `TiaPortal.Projects`, so `projects_reference_list` does not list them and the compare tools cannot use them.
-- **Projects protected by user management (UMAC) cannot be opened as reference projects.** Openness only offers a `UmacDelegate`: a callback that must fill in user name and password itself. It cannot show TIA Portal's logon dialog, and the server never takes or stores credentials, so `projects_reference_open` fails with TIA Portal's "The project is protected" message. Together with the first point, a protected project cannot be compared through this server; compare it in TIA Portal itself.
+- **Projects protected by user management (UMAC) need a sign-in.** Openness only offers a `UmacDelegate`: a callback that must fill in user name and password itself; it cannot show TIA Portal's logon dialog. Without `promptForCredentials`, `projects_reference_open` passes no callback and TIA Portal refuses a protected project ("The project is protected ...").
+
+#### Signing in to a protected reference project
+With `promptForCredentials=true`, `projects_reference_open` passes a callback that TIA Portal calls only when the project is protected. The server then shows its own sign-in window on this computer: user type (project user or global UMC user), user name and password.
+- What the user types goes from the window to TIA Portal only. The password is read into a `SecureString`, handed to TIA Portal and disposed. Nothing is stored, logged or returned through MCP, so the AI assistant never sees it. Never ask for credentials in chat.
+- The window stays on top, closes itself after 3 minutes, and is shown again (up to 3 times) when TIA Portal rejects the sign-in. Cancel or time-out leaves nothing open and returns `USER_CANCELLED`. The tool call waits while the window is open, and so do other calls to the server.
+- The window needs the interactive desktop of the user who runs the MCP server.
 
 - `projects_reference_list` - List the open reference projects with their devices, PLC software and Software Units
-- `projects_reference_open(projectPath)` - Open a project as a reference project next to the primary one; never as primary, never saves, does not start TIA Portal. Not for projects protected by user management (see above)
+- `projects_reference_open(projectPath, promptForCredentials = false)` - Open a project as a reference project next to the primary one; never as primary, never saves, does not start TIA Portal. Protected projects need `promptForCredentials=true` (see above)
 - `projects_reference_close(referenceProjectPath)` - Close a reference project without saving; refuses the primary project and anything TIA Portal does not report as secondary
 - `compare_software(deviceName, referenceProjectPath, exportPath, fileName = "", referenceDeviceName = "", unitName = "")` - Compare the PLC software (`PlcSoftware.CompareTo`); with `unitName`, only that Software Unit's part of the result is written
 - `compare_hardware(deviceName, referenceProjectPath, exportPath, fileName = "", referenceDeviceName = "")` - Compare the device (`Device.CompareTo`)

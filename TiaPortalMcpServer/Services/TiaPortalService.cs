@@ -478,8 +478,10 @@ namespace TiaPortalMcpServer.Services
 
         /// <summary>
         /// Opens a project as a secondary (reference) project in the attached TIA Portal. Does not start TIA Portal.
+        /// <paramref name="umacDelegate"/> is called when the project is protected; null makes TIA Portal refuse a
+        /// protected project.
         /// </summary>
-        public Project OpenSecondaryProject(string projectPath)
+        public Project OpenSecondaryProject(string projectPath, UmacDelegate? umacDelegate)
         {
             lock (_lock)
             {
@@ -490,7 +492,7 @@ namespace TiaPortalMcpServer.Services
                 }
 
                 _logger.LogInformation("Opening reference project: {ProjectPath}", projectPath);
-                return _tiaPortal.Projects.Open(new FileInfo(projectPath), null, ProjectOpenMode.Secondary);
+                return _tiaPortal.Projects.Open(new FileInfo(projectPath), umacDelegate, ProjectOpenMode.Secondary);
             }
         }
 

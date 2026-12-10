@@ -41,11 +41,11 @@ namespace TiaPortalMcpServer.Services
         public const string ReferenceProjectSource = "The reference project must be open as a secondary project in the same TIA Portal, opened with projects_reference_open. Reference projects opened in the TIA Portal user interface (Reference projects > Open reference project) are not visible to Openness and cannot be used.";
 
         /// <summary>
-        /// Why protected projects cannot be used as reference projects. Openness only offers UmacDelegate, a callback
-        /// that must fill in user name and password itself; it cannot show TIA Portal's logon dialog, and the server
-        /// never takes or stores credentials.
+        /// How protected projects can be opened as reference projects. Openness only offers UmacDelegate, a callback
+        /// that must fill in user name and password itself and cannot show TIA Portal's logon dialog, so the server shows
+        /// its own sign-in window when the caller allows it.
         /// </summary>
-        public const string ProtectedProjectNote = "Projects protected by user management (UMAC) cannot be opened as reference projects: Openness cannot show TIA Portal's logon dialog and the server takes no credentials. Compare those in TIA Portal itself.";
+        public const string ProtectedProjectNote = "A project protected by user management (UMAC) opens only with promptForCredentials=true on projects_reference_open: the server then shows a sign-in window on this computer, and the user types user name and password there. They go from that window to TIA Portal only and are never stored, logged or sent through MCP; never ask the user for them in chat. Openness cannot show TIA Portal's own logon dialog.";
 
         /// <summary>
         /// Returns the index of the primary project, or -1 when there is none. Takes the project that reports itself as

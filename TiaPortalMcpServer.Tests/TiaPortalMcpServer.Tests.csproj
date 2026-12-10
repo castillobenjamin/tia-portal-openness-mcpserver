@@ -19,4 +19,9 @@
   <ItemGroup>
     <ProjectReference Include="..\TiaPortalMcpServer\TiaPortalMcpServer.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- SignInDialog derives from Form -->
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
 </Project>
